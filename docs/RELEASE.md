@@ -119,9 +119,12 @@ Run:
 
 ```bash
 node scripts/validate-release.mjs
-./scripts/test-phase8.sh
+node scripts/validate-workflows.mjs
 ```
 
-CI additionally repeats the Phase 3–5 and 7 Docker integration tests and the
-Phase 6 native learner-path smoke on Linux and Windows. A release is not valid
-if the tag, `VERSION`, version pins, documentation, or checksums disagree.
+The repository does not currently run automated CI/CD or test jobs. Before a
+release, complete the instructor fresh-copy checklist on every supported
+platform and manually exercise setup, chat persistence, restart recovery,
+backup, restore, safe write confirmation, and diagnostics. A release is not
+valid if the tag, `VERSION`, version pins, documentation, workflows, or
+checksums disagree.
