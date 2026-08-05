@@ -248,8 +248,8 @@ if (agentWorkflow) {
     "Claude model: expected Anthropic Chat Model 1.5",
   );
   check(
-    model?.parameters?.model?.value === "claude-sonnet-4-6",
-    "Claude model: expected pinned claude-sonnet-4-6",
+    model?.parameters?.model?.value === "claude-opus-5",
+    "Claude model: expected pinned claude-opus-5",
   );
   check(
     model?.parameters?.options?.maxTokensToSample === 2200,
