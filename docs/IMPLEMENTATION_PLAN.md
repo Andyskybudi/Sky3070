@@ -178,10 +178,6 @@ ai-solopreneur/
 │   ├── export-workflows.sh
 │   ├── backup.sh
 │   └── restore.sh
-├── tests/
-│   ├── contract/
-│   ├── smoke/
-│   └── workflow-fixtures/
 └── docs/
     ├── IMPLEMENTATION_PLAN.md
     ├── INSTALL.md

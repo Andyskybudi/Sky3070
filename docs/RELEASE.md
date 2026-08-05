@@ -27,9 +27,8 @@ versioned image tags plus multi-platform manifest digests:
 | Document-reader runtime | `node:24.16.0-alpine3.22@sha256:191c9f0080fcbbc6547a85dc0ff7988072214a355aabdc1d2ec55a7dae5eea8a` |
 | Browser validation | `mcr.microsoft.com/playwright:v1.61.0-noble@sha256:57b65fdc9ceabe0ef613124c7bbe2babcf9362c4d85e382fe3b03604e84b428a` |
 
-JavaScript dependencies are locked by `apps/chat/package-lock.json`,
-`services/document-worker/package-lock.json`, and
-`tests/phase7/package-lock.json`. The npm pin and the n8n image digest must
+JavaScript dependencies are locked by `apps/chat/package-lock.json` and
+`services/document-worker/package-lock.json`. The npm pin and the n8n image digest must
 reference the same n8n version; release validation enforces this. The local
 images are named `ai-solopreneur-chat:0.2.0` and
 `ai-solopreneur-document-worker:0.1.0`.
