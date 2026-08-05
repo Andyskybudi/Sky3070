@@ -200,6 +200,20 @@
       : activeAgent()?.name ?? config.name;
   }
 
+  function welcomeMessage() {
+    // agent.config.js writes the Project Manager's greeting; other agents
+    // introduce themselves from the registry so Sales never claims to be
+    // the Project Manager.
+    if (activeAgentId === "project-manager") {
+      return config.welcomeMessage;
+    }
+    const agent = activeAgent();
+    if (!agent) {
+      return config.welcomeMessage;
+    }
+    return `Hello! I’m your ${agent.name} agent. ${agent.description}`;
+  }
+
   function getInitials(name) {
     return name
       .split(/\s+/)
@@ -691,7 +705,7 @@
       elements.conversation.append(older);
     }
     if (currentMessages.length === 0) {
-      addMessage("agent", config.welcomeMessage, [], { scroll: false });
+      addMessage("agent", welcomeMessage(), [], { scroll: false });
       elements.suggestions.hidden = false;
     } else {
       elements.suggestions.hidden = true;
@@ -996,7 +1010,7 @@
 
   function renderNewConversation() {
     elements.conversation.replaceChildren();
-    addMessage("agent", config.welcomeMessage);
+    addMessage("agent", welcomeMessage());
     elements.suggestions.hidden = false;
     elements.input.value = "";
     updateCharacterCount();
