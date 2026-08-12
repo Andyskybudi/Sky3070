@@ -40,6 +40,9 @@ const rootPackage = JSON.parse(
   readFileSync(join(projectRoot, "package.json"), "utf8"),
 );
 const pinnedN8nVersion = rootPackage.dependencies.n8n;
+// Must match SCHEMA_VERSION in apps/chat/src/chat-store.ts. Schema 2 and 3 add
+// the additive domain-research tables; existing chats migrate in place.
+const chatDatabaseSchemaVersion = 3;
 
 const paths = {
   envFile: join(projectRoot, ".env"),
@@ -90,6 +93,12 @@ const workflowIds = {
     "phase5ProposeCreateTask",
     "phase5ProposeTaskStatus",
     "phase5ConfirmTaskWrite",
+    "phase9StartDomainResearch",
+    "phase9CompleteDomainResearch",
+    "phase9GetBusinessMemory",
+    "phase11StartPaidDomainResearch",
+    "phase11CompletePaidDomainResearch",
+    "phase11GetPaidDomainResearch",
   ],
 };
 
@@ -104,6 +113,15 @@ const exportedWorkflowFiles = [
   ["phase5ProposeCreateTask", "30-tool-propose-create-task.json"],
   ["phase5ProposeTaskStatus", "31-tool-propose-update-task-status.json"],
   ["phase5ConfirmTaskWrite", "40-confirm-task-write.json"],
+  ["phase9StartDomainResearch", "50-tool-start-domain-research.json"],
+  ["phase9CompleteDomainResearch", "51-tool-complete-domain-research.json"],
+  ["phase9GetBusinessMemory", "52-tool-get-business-memory.json"],
+  ["phase11StartPaidDomainResearch", "53-tool-start-paid-domain-research.json"],
+  [
+    "phase11CompletePaidDomainResearch",
+    "54-tool-complete-paid-domain-research.json",
+  ],
+  ["phase11GetPaidDomainResearch", "55-tool-get-paid-domain-research.json"],
   ["phase3AgentHealth", "90-debug-agent-health.json"],
 ];
 
@@ -1285,7 +1303,13 @@ async function commandRestore(args) {
       return 1;
     }
     const chatCheck = sqliteQuickCheck(chatBackupDatabase);
-    if (!chatCheck.ok || chatCheck.schemaVersion !== 1) {
+    // An older backup is fine: the chat app migrates it forward on open. A
+    // backup from a newer schema than this build understands is not.
+    if (
+      !chatCheck.ok ||
+      chatCheck.schemaVersion < 1 ||
+      chatCheck.schemaVersion > chatDatabaseSchemaVersion
+    ) {
       printError("The backed-up chat database failed its integrity or schema check. No local data was changed.");
       return 1;
     }
@@ -1459,8 +1483,13 @@ async function commandDiagnose() {
   }
   if (existsSync(paths.chatDatabase)) {
     const chatDatabaseCheck = sqliteQuickCheck(paths.chatDatabase);
-    if (chatDatabaseCheck.ok && chatDatabaseCheck.schemaVersion === 1) {
-      ok("The local chat database and search index are ready (schema 1).");
+    if (
+      chatDatabaseCheck.ok &&
+      chatDatabaseCheck.schemaVersion === chatDatabaseSchemaVersion
+    ) {
+      ok(
+        `The local chat database and search index are ready (schema ${chatDatabaseSchemaVersion}).`,
+      );
     } else {
       failure(
         "The local chat database failed its integrity or schema check. Create a private backup before troubleshooting it.",
@@ -1531,6 +1560,42 @@ async function commandDiagnose() {
         action("Create an Anthropic credential named Anthropic account and select it in Claude - Sonnet 4.6.");
       }
 
+      // Paid domain research is optional: without this credential the agent
+      // falls back to the free website-only scan instead of failing.
+      const paidWorkflow = exportedWorkflow("phase11StartPaidDomainResearch");
+      const dataForSeoCredentialExport = tmpPath(
+        "diagnostic-dataforseo-credentials.json",
+      );
+      let dataForSeoCredentialSelected = false;
+      try {
+        const result = runN8nCli(
+          ["export:credentials", "--all", `--output=${dataForSeoCredentialExport}`],
+          { capture: true },
+        );
+        if (result.status === 0 && paidWorkflow !== null) {
+          const reference = paidWorkflow.nodes?.find(
+            (node) => node.name === "DataForSEO Ranked Keywords",
+          )?.credentials?.httpBasicAuth;
+          const credentials = readExportedRows(dataForSeoCredentialExport);
+          dataForSeoCredentialSelected = Boolean(
+            reference?.id &&
+              credentials.some(
+                (credential) =>
+                  credential.id === reference.id &&
+                  credential.type === "httpBasicAuth",
+              ),
+          );
+        }
+      } catch {
+        dataForSeoCredentialSelected = false;
+      } finally {
+        rmSync(dataForSeoCredentialExport, { force: true });
+      }
+      if (dataForSeoCredentialSelected) {
+        ok("A DataForSEO Basic Auth credential is selected by the paid research workflow.");
+      } else {
+        action("Optional: create an HTTP Basic Auth credential named DataForSEO API with your API login and API password, then select it on every DataForSEO node in workflow 53. Without it, domain research uses the free website-only scan.");
+      }
     }
 
     const agentHealth = await fetchStatus(

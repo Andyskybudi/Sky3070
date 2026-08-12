@@ -68,7 +68,7 @@ Two rules make these work well:
 - **Fill in `my-business` first.** The other three take every price, lead time, and term from it. Without it they leave a bracket such as `[YOU FILL IN: day rate]` for you to complete by hand.
 - **Enable one of the other three at a time.** Every enabled skill sits in the prompt for every message, so three competing reply formats make the agent answer an ordinary project question as though it were a sales enquiry.
 
-None of these skills can send an email, read an inbox, or look a company up. There is no internet access in this project. They work only from what you type, paste, or upload, and they say `Not stated` rather than inventing a fact.
+None of these skills can send an email, read an inbox, or look a company up. They work only from what you type, paste, or upload, and they say `Not stated` rather than inventing a fact. The only skills in this project that reach the internet at all are the two domain-research skills below, and they reach only the reviewed destinations listed there.
 
 `prospect-research` is the clearest example of that boundary. It cannot find anyone for you. You open the profile or company page yourself, copy the part that matters, and paste it in; the skill then does the research thinking and the writing. Given nothing to work from, it writes `No hook found` instead of inventing a detail.
 
@@ -90,6 +90,25 @@ branch, do not add a git remote:
 Swap `deal-desk` for `my-business`, `lead-conversion`, `prospect-research`, or `customer-support`. The template is public, so this needs no password. It adds only that one folder and leaves your own `skills/enabled.txt` untouched.
 
 Do not re-run those commands to update a skill you have already edited. `git checkout` overwrites your version without warning, which would discard the facts you typed into `my-business`.
+
+## The two domain-research skills
+
+These two ship switched **on**. They are the only skills that reach outside your machine, and they are deliberately kept as separate packages so you can turn either one off on its own.
+
+| Skill | What it does | Read first |
+| --- | --- | --- |
+| `paid-domain-research` | The default. One paid DataForSEO search per request: real rankings, competitors, and keyword opportunities | [README](../skills/paid-domain-research/README.md) |
+| `domain-research` | The free version. Reads only the site's own public home page, and remembers what was found | [README](../skills/domain-research/README.md) |
+
+How the agent chooses between them:
+
+- An ordinary request such as `Research example.com` runs **paid** research, straight away. It does not ask whether you own the domain.
+- Saying "free research" or "website only" runs the **free** one, and only that one.
+- If a paid run is unavailable, fails, or comes back without usable evidence, the agent falls back to the free one automatically and tells you. It never retries a paid search by itself.
+
+Paid research needs a DataForSEO credential added privately in n8n; see [docs/PAID_DOMAIN_RESEARCH.md](PAID_DOMAIN_RESEARCH.md). Until you add it, every request quietly uses the free path at no cost.
+
+Turning `paid-domain-research` off in `skills/enabled.txt` leaves the free scan working on its own. Turning both off removes domain research entirely.
 
 ## Skill folder convention
 

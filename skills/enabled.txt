@@ -4,3 +4,5 @@ meeting-analysis
 task-capture
 weekly-status
 lead-conversion
+paid-domain-research
+domain-research
