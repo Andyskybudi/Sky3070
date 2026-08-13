@@ -41,8 +41,9 @@ const rootPackage = JSON.parse(
 );
 const pinnedN8nVersion = rootPackage.dependencies.n8n;
 // Must match SCHEMA_VERSION in apps/chat/src/chat-store.ts. Schema 2 and 3 add
-// the additive domain-research tables; existing chats migrate in place.
-const chatDatabaseSchemaVersion = 3;
+// the domain-research tables, and 4 and 5 add the SEO article brief, job, and
+// version tables. Every step is additive, so existing chats migrate in place.
+const chatDatabaseSchemaVersion = 5;
 
 const paths = {
   envFile: join(projectRoot, ".env"),
@@ -99,6 +100,9 @@ const workflowIds = {
     "phase11StartPaidDomainResearch",
     "phase11CompletePaidDomainResearch",
     "phase11GetPaidDomainResearch",
+    "phase13StartSeoArticle",
+    "phase13WriteSeoArticle",
+    "phase13GetSeoArticle",
   ],
 };
 
@@ -122,6 +126,9 @@ const exportedWorkflowFiles = [
     "54-tool-complete-paid-domain-research.json",
   ],
   ["phase11GetPaidDomainResearch", "55-tool-get-paid-domain-research.json"],
+  ["phase13StartSeoArticle", "56-tool-start-seo-article.json"],
+  ["phase13WriteSeoArticle", "57-internal-write-seo-article.json"],
+  ["phase13GetSeoArticle", "58-tool-get-seo-article.json"],
   ["phase3AgentHealth", "90-debug-agent-health.json"],
 ];
 

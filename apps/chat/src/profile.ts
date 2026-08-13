@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
  */
 
 export interface AgentProfile {
-  schemaVersion: 1;
+  schemaVersion: 2;
   agentName: string;
   avatarDataUrl: string;
   tone: string;
@@ -20,6 +20,11 @@ export interface AgentProfile {
   priceGuide: string;
   terms: string;
   hours: string;
+  // Version two adds the two facts the SEO article writer needs and cannot
+  // infer safely. Every version-one field is kept so nothing already typed
+  // into the agent details form is lost.
+  whoYouServe: string;
+  boundaries: string;
   voiceSamples: string[];
   winStory: string;
   updatedAt: string;
@@ -35,6 +40,8 @@ const FIELD_LIMITS: Record<string, number> = {
   priceGuide: 300,
   terms: 400,
   hours: 200,
+  whoYouServe: 500,
+  boundaries: 600,
   winStory: 800,
 };
 
@@ -43,7 +50,7 @@ const AVATAR_PATTERN = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={
 
 export function emptyProfile(): AgentProfile {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     agentName: "",
     avatarDataUrl: "",
     tone: "",
@@ -51,6 +58,8 @@ export function emptyProfile(): AgentProfile {
     priceGuide: "",
     terms: "",
     hours: "",
+    whoYouServe: "",
+    boundaries: "",
     voiceSamples: [],
     winStory: "",
     updatedAt: "",
@@ -119,14 +128,19 @@ export function normaliseProfile(input: unknown): AgentProfile {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     agentName: cleanText(candidate.agentName, "agentName"),
     avatarDataUrl,
-    tone: cleanText(candidate.tone, "tone"),
-    sells: cleanText(candidate.sells, "sells"),
-    priceGuide: cleanText(candidate.priceGuide, "priceGuide"),
+    // The upstream template renamed three of these fields. Accept either name
+    // so a profile written by that form is read instead of silently arriving
+    // empty, while this project keeps its own storage names.
+    tone: cleanText(candidate.tone ?? candidate.voice, "tone"),
+    sells: cleanText(candidate.sells ?? candidate.offer, "sells"),
+    priceGuide: cleanText(candidate.priceGuide ?? candidate.price, "priceGuide"),
     terms: cleanText(candidate.terms, "terms"),
     hours: cleanText(candidate.hours, "hours"),
+    whoYouServe: cleanText(candidate.whoYouServe, "whoYouServe"),
+    boundaries: cleanText(candidate.boundaries, "boundaries"),
     voiceSamples,
     winStory: cleanText(candidate.winStory, "winStory"),
     updatedAt: new Date().toISOString(),
@@ -151,10 +165,12 @@ export function renderSkillMarkdown(profile: AgentProfile): string {
     "These are the user's own facts about their business. Use them whenever a price, a term, a lead time, or an opening hour is needed in any reply, quote, or draft.",
     "",
     fact("Trading name", profile.agentName),
+    fact("Who the business helps", profile.whoYouServe),
     fact("What the business sells", profile.sells),
     fact("Typical price, day rate, or starting price", profile.priceGuide),
     fact("Normal lead time and availability", profile.hours),
     fact("Returns, cancellation, or refund terms", profile.terms),
+    fact("What the business does not do or promise", profile.boundaries),
     fact("Last updated", profile.updatedAt ? profile.updatedAt.slice(0, 10) : ""),
     "",
     "- Where a line reads `[NOT FILLED IN]`, write `Not stated` and leave a bracket for the user to complete. Never invent a figure, a term, or a date to fill a gap.",

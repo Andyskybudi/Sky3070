@@ -110,6 +110,16 @@ Paid research needs a DataForSEO credential added privately in n8n; see [docs/PA
 
 Turning `paid-domain-research` off in `skills/enabled.txt` leaves the free scan working on its own. Turning both off removes domain research entirely.
 
+## The SEO article writer
+
+`seo-article-writer` also ships switched **on**. It turns saved research into one complete Markdown draft for you to review.
+
+The journey is: research a website → the chat offers up to three article ideas → you pick one (or type your own topic) → a background job fetches public sources, drafts the article, checks every factual claim against those sources, and saves a Markdown file you can download.
+
+It reads your **Who do you help?**, **What does your business sell?**, **price**, and **What don't you do or promise?** answers from the agent details form. If something essential is missing it asks one short question rather than guessing.
+
+What it will never do: publish anything, schedule itself, buy backlinks, promise rankings, or invent a statistic, quote or source. Every draft is saved as `ready_for_review` and stays on your computer. See [docs/SEO_ARTICLE_WRITER.md](SEO_ARTICLE_WRITER.md).
+
 ## Skill folder convention
 
 Every skill has two files:
