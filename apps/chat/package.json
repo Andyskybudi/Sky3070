@@ -4,13 +4,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.x"
   },
   "scripts": {
     "build": "tsc --project tsconfig.json",
-    "check": "npm test",
-    "start": "node dist/server.js",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test:seo-article": "npm run build && node ../../scripts/test-seo-article.mjs",
+    "start": "node dist/server.js"
   },
   "dependencies": {
     "busboy": "1.6.0"

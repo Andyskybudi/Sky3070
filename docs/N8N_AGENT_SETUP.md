@@ -8,7 +8,7 @@ At the end of this guide:
 - A five-step learner checklist will be visible beside the agent workflow.
 - The Claude API key will be stored only in n8n's encrypted credential store.
 - The browser chat will send messages through n8n to Claude.
-- Each browser conversation will have separate short-term memory.
+- Each browser conversation will have separate, restart-safe local memory.
 - Local tables will contain three starter tasks and the enabled skill bundle.
 - Creating or updating a task will require an exact, expiring confirmation.
 - A second, credential-free workflow will provide a safe local health check.
@@ -29,9 +29,13 @@ Anthropic API access is billed separately from a Claude web-chat subscription. T
 
 ## 1. Confirm the automatic workflow import
 
-The repository includes eleven reviewed workflow exports. First setup imports them automatically, so learners do not need to build nodes from a blank canvas.
+The repository includes eleven reviewed base workflow exports. First setup imports them automatically, so learners do not need to build nodes from a blank canvas.
 
-Refresh the n8n Overview. If `01 - START HERE - Learner Checklist` appears, continue to step 2.
+Open **Personal** in the n8n sidebar. This is the page to work from.
+
+If this n8n has a folder licence, import also files every workflow into a folder named after a skill, so the list reads as the handful of things the agent can do rather than a wall of workflows. Without one the workflows sit in a single flat list, which changes nothing about how the agent works. The **Overview** page is always flat and never shows folders.
+
+If `01 - START HERE - Learner Checklist` appears, in a `1. Start here` folder or on its own, continue to step 2.
 
 If the workflows are missing or automatic import was interrupted, use the repeatable manual fallback:
 
@@ -47,21 +51,15 @@ Double-click `import-workflows-windows.cmd`.
 
 The fallback opens a terminal, checks the workflows and Markdown skills, starts n8n if needed, and imports all eleven workflows. It briefly enables localhost-only setup endpoints to create local tables and sync enabled skills, then immediately removes both endpoints. It publishes the reviewed runtime subworkflows but does not publish the main agent, health workflow, or an API key.
 
-Refresh the n8n Overview. All eleven workflows should appear:
+Refresh **Personal**. All eleven workflows should appear. With a folder licence they are grouped into three folders:
 
-- `00 - START HERE - Project Partner`
-- `01 - START HERE - Learner Checklist`
-- `10 - SETUP - Local Task Data`
-- `11 - SETUP - Sync Enabled Skills`
-- `20 - TOOL - list_tasks`
-- `21 - TOOL - create_task`
-- `22 - TOOL - update_task_status`
-- `30 - TOOL - Propose create_task`
-- `31 - TOOL - Propose update_task_status`
-- `40 - CONFIRM - Task Write`
-- `90 - DEBUG - Agent Health`
+- `1. Start here` — `00 - START HERE - Project Partner`, `01 - START HERE - Learner Checklist`
+- `2. Tasks` — `20 - TOOL - list_tasks`, `21 - TOOL - create_task`, `22 - TOOL - update_task_status`, `30 - TOOL - Propose create_task`, `31 - TOOL - Propose update_task_status`, `40 - CONFIRM - Task Write`
+- `5. Setup and health` — `10 - SETUP - Local Task Data`, `11 - SETUP - Sync Enabled Skills`, `90 - DEBUG - Agent Health`
 
-The six runtime dependencies—read tool, two proposal tools, confirmation dispatcher, and two write workers—are published automatically. The write workers are callable only by workflow `40`; no AI Tool node points to them. The main agent, health workflow, and two temporary setup workflows remain inactive drafts. The learner checklist is an inactive visual guide that can be opened or run manually.
+If the workflows are there but sitting loose instead of in folders, this n8n has no folder licence — that is expected, and nothing about the agent depends on it. After registering the free community edition inside n8n, run `node scripts/local.mjs group-workflows` and refresh.
+
+The reviewed runtime dependencies are published automatically. The task write workers are callable only by workflow `40`; no AI Tool node points to them. The main agent, health workflow, and temporary setup workflows remain inactive drafts. The learner checklist is an inactive visual guide that can be opened or run manually.
 
 Open **Data tables** in n8n:
 
@@ -97,6 +95,10 @@ Never put this key in `.env`, `agent.config.js`, a workflow sticky note, a scree
 
 The key is encrypted using the private n8n encryption key generated during local setup. The browser chat and chat gateway never receive it.
 
+Installed optional skills add their own workflows and setup instructions. Follow
+the README inside that optional skill; never paste provider credentials into a
+file or chat.
+
 ## 4. Inspect and publish the agent
 
 Open `00 - START HERE - Project Partner`. The sticky notes describe the read, proposal, and confirmation paths.
@@ -104,13 +106,14 @@ Open `00 - START HERE - Project Partner`. The sticky notes describe the read, pr
 | Part | What it does |
 | --- | --- |
 | **Chat Webhook** | Receives the private request from the chat gateway |
-| **Validate and Normalise** | Checks the session, agent, message, and bounded document context |
+| **Validate and Normalise** | Checks the request ID, session, agent, durable history, message, and bounded document context |
 | **Request Is Valid?** | Ensures only the valid branch can reach the agent |
 | **Route Confirmation** | Recognises only a complete `CONFIRM XXXXXXXX` message |
 | **Load Enabled Skills** | Reads the bundle compiled from `skills/enabled.txt` |
-| **Project Partner Agent** | Runs the Project Manager instructions and controls the number of model steps |
+| **Build Agent Context** | Selects only the requested role's policy, skills, settings, saved history, current instruction, and documents |
+| **Route Selected Agent** | Sends the request to exactly one of five role-specific AI Agent nodes |
+| **Five role agents** | Keep Project Manager, Sales, Marketing, Investment, and Bookkeeping tool connections structurally separate |
 | **Claude - Sonnet 4.6** | Calls Claude using the n8n credential |
-| **Conversation Memory** | Keeps six interactions for each browser session while n8n remains running |
 | **list_tasks** | Retrieves task facts through the reviewed read-only subworkflow |
 | **create_task** | Validates and stores a five-minute create proposal without changing tasks |
 | **update_task_status** | Validates and stores a five-minute status proposal without changing tasks |
@@ -156,8 +159,8 @@ This proves that n8n can run a published workflow. It deliberately does not call
 Double-click `diagnose.command` on macOS or `diagnose-windows.cmd` on Windows.
 
 The helper checks the local services, the installed learner checklist, main
-workflow publication, the selected Anthropic credential, the credential-free
-validation path, and the health workflow. It never calls Claude or displays
+workflow publication, the selected Anthropic credential, optional-skill credential selections, the credential-free
+validation path, and the health workflow. It calls no paid provider and displays no
 credential values.
 
 Resolve each yellow `[next]` line. Continue when it reports **All checks are green**.
@@ -183,12 +186,14 @@ A successful request follows this path:
 ```mermaid
 flowchart LR
     Browser["Browser chat"] --> Gateway["TypeScript gateway"]
+    Store[("Local SQLite chat history")] <--> Gateway
     Gateway --> Validate["n8n validation"]
     Validate --> Route{"Exact confirmation?"}
     Route -- No --> Skills["Enabled skills"]
-    Skills --> Agent["Project Partner Agent"]
+    Skills --> Switch{"Selected role"}
+    Switch --> Agent["One role-specific agent"]
     Model["Claude Sonnet 4.6"] -. model .-> Agent
-    Memory["Session memory"] -. context .-> Agent
+    Validate -. saved conversation context .-> Agent
     Tasks["Read-only list_tasks tool"] -. local facts .-> Agent
     Agent --> Proposal["Proposal-only write tool"]
     Proposal --> Pending[("pending_actions")]
@@ -208,15 +213,19 @@ To change agent behaviour without editing the workflow, follow [CUSTOMISE_SKILLS
 
 ## Memory and restart behaviour
 
-The first release deliberately uses n8n Simple Memory so the lesson remains visual and small:
+The chat gateway owns durable conversation memory:
 
-- The latest six interactions are available to the agent.
-- Memory is isolated by the browser's `sessionId`.
-- Memory exists only inside the running n8n process.
-- Restarting or stopping n8n clears all conversation memory.
-- The workflow, owner account, and encrypted Anthropic credential still persist.
+- Every user and assistant message is stored in local plaintext SQLite.
+- The latest six complete turns that fit within 24,000 characters are supplied
+  to the agent.
+- History is isolated by conversation UUID and agent ID.
+- Restarting n8n or the chat gateway preserves the transcript and recent context.
+- **New conversation** intentionally starts without another chat's context.
 
-This is appropriate for local teaching, but it is not durable production storage. A later cloud phase must replace it before scaling to multiple n8n processes.
+The workflow deliberately has no Simple Memory connection. Adding it back would
+duplicate recent turns and make pre-restart behaviour differ from post-restart
+behaviour. This remains single-user local storage, not a production multi-user
+memory service.
 
 ## Troubleshooting
 
@@ -239,37 +248,10 @@ Validate workflow structure without starting n8n:
 node scripts/validate-workflows.mjs
 ```
 
-Run the complete isolated Phase 3 smoke test:
-
-```bash
-./scripts/test-phase3.sh
-```
-
-The smoke test requires Docker and creates a separate, isolated test stack with a fake local Anthropic endpoint. It proves imports, publication, invalid-input blocking, the browser-to-agent path, memory isolation, output limits, and restart behaviour without consuming API credit.
-
-Run the Phase 4 task-tool smoke test:
-
-```bash
-./scripts/test-phase4.sh
-```
-
-It proves repeatable table setup, exact task reads, invalid-input rejection, idempotent creation, narrow status updates, complete audit rows, and the agent's read-only tool path.
-
-Run the Phase 5 skills and confirmation smoke test:
-
-```bash
-./scripts/test-phase5.sh
-```
-
-It proves enabled-only skill loading, proposal-only model tools, exact session binding, expiry, supersession, single use, simultaneous retry protection, and the absence of destructive tools.
-
-Run the Phase 6 beginner-package smoke test:
-
-```bash
-./scripts/test-phase6.sh
-```
-
-It creates a fresh template-style copy and proves one-click setup, automatic import, repeatable fallback import, preservation of local workflow edits, both diagnostic states, and backup/reset/restore.
+After validation, use a throwaway local conversation to manually check the
+workflow path you changed. For a write path, verify that the agent proposes the
+exact action, rejects plain `yes`, accepts only the generated confirmation code,
+and performs the action once.
 
 Export timestamped copies of visually edited workflows:
 

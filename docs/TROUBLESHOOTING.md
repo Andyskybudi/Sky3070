@@ -2,20 +2,26 @@
 
 ## Start with this table
 
-Run `diagnose.command` on macOS or `diagnose-windows.cmd` on Windows first. It does not call Claude or display credential values.
+Run `diagnose.command` on macOS or `diagnose-windows.cmd` on Windows first. It calls neither Claude nor DataForSEO and does not display credential values.
 
 | What you see | Most likely cause | First action |
 | --- | --- | --- |
 | Node.js download fails | nodejs.org is blocked, offline, or interrupted | Check the connection or managed-device policy, then rerun setup |
 | Node.js SHA-256 safety check fails | The archive is incomplete or does not match the reviewed release | Delete nothing; rerun setup once, then ask a facilitator if it repeats |
-| Port 3000 or 5678 is in use | Another local app owns the port | Close that app or change the matching `.env` value |
+| npm reports `EPERM`, `EBUSY`, or a very long path | OneDrive, a network folder, antivirus, or path length is locking native packages | Move the project to a short local folder such as `C:\ai-workshop\ai-solopreneur`, then rerun setup |
+| npm cannot download SheetJS or a native binary | An asset host is blocked even though the npm website opens | Allow `cdn.sheetjs.com` and `release-assets.githubusercontent.com`, then rerun setup |
+| A required port is in use | Another local app or project copy owns the chat, document, n8n, or task-broker port | Close that app or change the matching `.env` value |
 | Setup pauses a long time on the npm download | Large first download | Wait; later runs reuse the download. Run setup at home before a workshop |
 | Chat opens but says the agent is not ready | Workflow `00` is not published | Follow the yellow diagnostic action and publish workflow `00` |
 | Upload says the document reader is not ready | `document-worker` is still starting or stopped | Restart the local stack, wait for it to become healthy, then retry |
 | PDF says no readable text was found | The PDF is probably an image-only scan | Create a searchable PDF with trusted OCR software or paste reviewed text |
 | File type is unsupported | The file is not searchable PDF, DOCX, or UTF-8 TXT | Export it to a supported format and retry |
 | Diagnostic says the Anthropic credential is missing | The Claude node still references a nonexistent placeholder | Create `Anthropic account`, select it in the Claude node, save, and publish |
-| n8n Overview has no learner checklist | Automatic import was interrupted | Run the platform's `import-workflows` fallback |
+| Diagnostic says the DataForSEO credential is missing | Workflow `53` still references its safe placeholder | Create the `DataForSEO API` HTTP Basic Auth credential and select it on every DataForSEO node |
+| n8n Personal has no learner checklist | Automatic import was interrupted | Run the platform's `import-workflows` fallback |
+| n8n shows a flat list instead of skill folders | Looking at Overview, which never groups | Click **Personal** in the sidebar |
+| Personal is flat too | This n8n has no folder licence, which is normal | Nothing to fix; the agent works the same either way |
+| Personal looks empty after grouping | Workflows were filed into folders n8n cannot draw | Run `node scripts/local.mjs group-workflows --undo` and refresh |
 | Claude returns an authentication error | API key is invalid or revoked | Replace only the n8n credential; never put the key in a file |
 | Claude returns a credit/rate error | API billing or workspace limit | Check the Anthropic Console balance and limits |
 | Plain `yes` does not create a task | Expected safety behaviour | Send the exact, current `CONFIRM XXXXXXXX` phrase |
@@ -26,18 +32,24 @@ Run `diagnose.command` on macOS or `diagnose-windows.cmd` on Windows first. It d
 
 ## The private Node.js download fails
 
-Every helper uses Node.js 24+ when it is already available. Otherwise it downloads a checksum-verified private copy into `.runtime/` inside this project. Nothing is installed globally.
+Every helper requires the reviewed Node.js 24.18.0 and npm 11.16.0 pair. If the
+exact pair is unavailable or incomplete, setup downloads and repairs a
+checksum-verified private copy in `.runtime/`. Nothing is installed globally.
 
 If the download fails:
 
-1. Confirm the computer can reach `https://nodejs.org`.
-2. Confirm at least 2 GB of free disk space remains.
+1. Confirm the computer can reach `nodejs.org`, `registry.npmjs.org`,
+   `cdn.sheetjs.com`, and `release-assets.githubusercontent.com`.
+2. Confirm at least 6 GB of free disk space remains; 8 GB is recommended.
 3. Rerun `setup.command` on macOS or `setup-windows.cmd` on Windows.
-4. If a company-managed computer blocks downloads or running files inside the project, ask a facilitator. A manual Node.js 24 LTS installer is the fallback, not the default workshop path.
+4. On Windows, use a short local folder outside OneDrive and network/UNC paths.
+5. If a company-managed computer blocks downloads or project-local executables,
+   ask a facilitator. Do not install a different Node/npm version as a
+   workaround; the pinned native dependencies require the reviewed pair.
 
 Never bypass a repeated SHA-256 mismatch. It prevents an unexpected archive from running.
 
-## Port 3000 or 5678 is already in use
+## A required local port is already in use
 
 Another application is listening on the required local port.
 
@@ -46,9 +58,12 @@ Either close that application or copy `.env.example` to `.env` and change the ma
 ```dotenv
 CHAT_PORT=3000
 N8N_PORT=5678
+# N8N_RUNNERS_BROKER_PORT=5679
 ```
 
-After changing a port, use the new localhost address in the browser.
+The internal broker defaults to `N8N_PORT + 1`; set its commented value only if
+that derived port also conflicts. After changing a browser-facing port, use the
+new localhost address in the browser.
 
 ## The chat app does not open
 
@@ -99,12 +114,12 @@ The browser intentionally does not show raw workflow errors or credentials.
 ## A workflow does not appear after import
 
 1. Confirm the terminal reported `Workflows imported successfully`.
-2. Refresh the n8n Overview.
+2. Refresh **Personal** in n8n and open each skill folder.
 3. Check that the local n8n owner account has been created.
 4. Run the import fallback again; the fixed workflow IDs prevent duplicate copies.
 5. Ask a technical helper to run `node scripts/local.mjs logs n8n`.
 
-First setup normally imports all eleven workflows automatically. The main agent, health workflow, learner checklist, and temporary setup workflows remain inactive until viewed, run manually, or deliberately published. The import helper publishes the six reviewed runtime dependencies automatically.
+First setup normally imports all eleven base workflows automatically. The main agent, health workflow, learner checklist, and temporary setup workflows remain inactive until viewed, run manually, or deliberately published. The import helper publishes the six reviewed runtime dependencies automatically. Installed optional skills add their own workflows.
 
 ## Claude credential is missing or invalid
 
@@ -123,6 +138,27 @@ Anthropic API use requires API billing and available usage credit. Open the Anth
 
 If billing is available, wait briefly and retry. Persistent 429 responses can also mean a workspace rate limit has been reached.
 
+## Paid domain research is unavailable, partial, or empty
+
+1. Open workflow `53 - TOOL - start_paid_domain_research` and confirm all six DataForSEO nodes use the `DataForSEO API` HTTP Basic Auth credential.
+2. Run the diagnostic helper. It checks credential selection without calling DataForSEO or showing credential values.
+
+3. Confirm the current chat directly requests the domain. Standard paid research defaults to Australia and English; there is no ownership, permission, market-code, language-code, or second cost-confirmation question.
+4. Inspect the saved component statuses. `failed`, `no_results`, `unavailable`, and `skipped` mean different things and should not be reworded as findings.
+5. Do not automatically retry a failed paid request. The agent should use the free website-only fallback when no useful paid evidence was returned. Correct the credential, balance, market, or input before a later paid run.
+
+A failed attempt remains in local history and does not overwrite the last successful company memory. See [PAID_DOMAIN_RESEARCH.md](PAID_DOMAIN_RESEARCH.md).
+
+## An SEO article is still queued or failed
+
+1. Ask the agent to check the article again. Writing happens in the background and may take several minutes.
+2. Confirm the domain has saved research and at least four readable public source pages.
+3. Open workflow `57 - INTERNAL - write_seo_article` and check the failed execution. It should show a plain failure stage without storing a guessed draft.
+4. Confirm both Claude nodes use the existing `Anthropic account` credential.
+5. Run the skill sync helper after changing `skills/seo-article-writer/`.
+
+A failed run never replaces the latest successful review draft.
+
 ## The agent health endpoint does not work
 
 Open [http://localhost:5678/webhook/agent-health](http://localhost:5678/webhook/agent-health).
@@ -135,15 +171,20 @@ This endpoint intentionally does not test Claude. Use an ordinary chat message f
 
 ## The agent forgot an earlier message
 
-This is expected after n8n restarts or stops. The first release uses Simple Memory, which is process-local and keeps the latest six interactions for each browser session.
+Saved chats survive n8n and gateway restarts. The agent receives the latest six
+complete turns that fit within 24,000 characters; older messages remain
+browsable and searchable but are not automatically sent to Claude.
 
-If n8n did not restart:
+Check:
 
-1. Confirm the browser was not reset or its site data cleared.
-2. Confirm the same browser tab still has the same conversation.
-3. Check that **Conversation Memory** remains connected to the agent in the workflow.
+1. The expected saved conversation is selected in **Chats**.
+2. **New conversation** was not selected; new chats intentionally start clean.
+3. The missing detail is within the latest six completed turns and was not part
+   of an expired document that now needs to be uploaded again.
+4. Diagnostics reports that the local chat database and search index are ready.
 
-Durable conversation history is deferred from the local beginner release.
+Do not add n8n Simple Memory to the workflow. SQLite history supplied by the
+gateway is authoritative.
 
 ## The agent says local task data is not ready
 
@@ -235,16 +276,23 @@ Check:
 
 - Setup has prepared a working Node.js runtime and completed once.
 - The selected backup contains `n8n-data.tar.gz` (or an `n8n-data` folder).
+- A current-format backup also contains `backup.json` and
+  `chat-data/chat.sqlite`.
 - The backup path is local and accessible.
 - There is enough disk space.
 
-The backup includes n8n's own encryption-key file, so a complete backup restores encrypted credentials correctly. A partial copy of the database alone cannot.
+The backup includes n8n's own encryption-key file, so a complete backup restores
+encrypted credentials correctly. Saved chat transcripts are plaintext and must
+also be kept private. A partial copy of either database alone is not a complete
+backup.
 
 ## Windows script execution error
 
-Use the supplied `.cmd` wrappers for setup, start, and stop. They invoke the repository's PowerShell shims without changing the computer's permanent execution policy, and those shims simply run the shared Node.js runner.
-
-For restore, open PowerShell in the repository directory and run the documented command.
+Use the supplied `.cmd` wrappers. They invoke the repository's PowerShell shims
+without changing the computer's permanent execution policy and preserve the
+real success or failure status. Root wrappers include
+`preflight-windows.cmd`, `export-workflows-windows.cmd`, and
+`restore-windows.cmd`.
 
 ## macOS blocks a command file
 

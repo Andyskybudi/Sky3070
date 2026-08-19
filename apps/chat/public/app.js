@@ -26,30 +26,46 @@
     {
       id: "sales",
       name: "Sales",
-      description: "Sales research, preparation, and follow-up workflows.",
-      status: "coming-soon",
-      examplePrompts: [],
+      description: "Researches prospects, drafts replies, and turns calls into proposals.",
+      status: "active",
+      examplePrompts: [
+        "Draft a reply to this enquiry that just came in",
+        "Turn these call notes into a recap and a proposal",
+        "Write a cold email to this person",
+      ],
     },
     {
       id: "marketing",
       name: "Marketing",
-      description: "Campaign planning, content, and marketing operations.",
-      status: "coming-soon",
-      examplePrompts: [],
+      description: "Plans campaigns and creates grounded content from supplied or researched evidence.",
+      status: "active",
+      examplePrompts: [
+        "Turn these customer notes into three grounded content themes",
+        "Build a practical campaign plan from this brief",
+        "Review this draft and identify unsupported claims",
+      ],
     },
     {
       id: "investment",
       name: "Investment",
-      description: "Investment research, analysis, and decision preparation.",
-      status: "coming-soon",
-      examplePrompts: [],
+      description: "Reviews grants, funding evidence, and business updates without making financial decisions.",
+      status: "active",
+      examplePrompts: [
+        "Compare these two funding opportunities from the supplied documents",
+        "Turn this grant brief into eligibility questions and deadlines",
+        "Draft a factual investor update from these notes",
+      ],
     },
     {
       id: "bookkeeping",
       name: "Bookkeeping",
-      description: "Bookkeeping preparation, review, and reconciliation support.",
-      status: "coming-soon",
-      examplePrompts: [],
+      description: "Prepares coding-review suggestions and questions for the user to complete in their accounting system.",
+      status: "active",
+      examplePrompts: [
+        "Review these transactions and suggest coding categories with confidence",
+        "List the questions I should take to my bookkeeper from this statement",
+        "Summarise the unpaid invoices in this document",
+      ],
     },
   ];
   const STORAGE_KEY = "ai-solopreneur-chat-session";
@@ -57,6 +73,7 @@
   const LARGE_PASTE_THRESHOLD = 4_000;
 
   const elements = {
+    agentPanel: document.querySelector(".agent-panel"),
     agentInitials: document.querySelector("#agent-initials"),
     agentList: document.querySelector("#agent-list"),
     agentName: document.querySelector("#agent-name"),
@@ -66,10 +83,19 @@
     characterCount: document.querySelector("#character-count"),
     conversation: document.querySelector("#conversation"),
     conversationAgentName: document.querySelector("#conversation-agent-name"),
+    conversationTitleText: document.querySelector("#conversation-title-text"),
     documentList: document.querySelector("#document-list"),
     documentStatus: document.querySelector("#document-status"),
     fileInput: document.querySelector("#file-input"),
     form: document.querySelector("#chat-form"),
+    historyButton: document.querySelector("#history-button"),
+    historyClose: document.querySelector("#history-close"),
+    historyList: document.querySelector("#history-list"),
+    historyMore: document.querySelector("#history-more"),
+    historyNew: document.querySelector("#history-new"),
+    historySearchForm: document.querySelector("#history-search-form"),
+    historySearchInput: document.querySelector("#history-search-input"),
+    historyStatus: document.querySelector("#history-status"),
     input: document.querySelector("#message-input"),
     mobileAgentInitials: document.querySelector("#mobile-agent-initials"),
     pasteButton: document.querySelector("#paste-button"),
@@ -78,6 +104,23 @@
     pastedName: document.querySelector("#pasted-name"),
     pastedText: document.querySelector("#pasted-text"),
     pasteForm: document.querySelector("#paste-form"),
+    profileAgentName: document.querySelector("#profile-agent-name"),
+    profileAvatar: document.querySelector("#profile-avatar"),
+    profileAvatarButton: document.querySelector("#profile-avatar-button"),
+    profileAvatarInitials: document.querySelector("#profile-avatar-initials"),
+    profileBoundaries: document.querySelector("#profile-boundaries"),
+    profileBusinessName: document.querySelector("#profile-business-name"),
+    profileCancel: document.querySelector("#profile-cancel"),
+    profileDialog: document.querySelector("#profile-dialog"),
+    profileForm: document.querySelector("#profile-form"),
+    profileOffer: document.querySelector("#profile-offer"),
+    profilePrice: document.querySelector("#profile-price"),
+    profileSample1: document.querySelector("#profile-sample-1"),
+    profileSample2: document.querySelector("#profile-sample-2"),
+    profileSave: document.querySelector("#profile-save"),
+    profileStatus: document.querySelector("#profile-status"),
+    profileVoice: document.querySelector("#profile-voice"),
+    profileWho: document.querySelector("#profile-who"),
     requestStatus: document.querySelector("#request-status"),
     resetButton: document.querySelector("#reset-button"),
     sendButton: document.querySelector("#send-button"),
@@ -95,6 +138,16 @@
   let activeAgentId = "project-manager";
   let uploadedDocuments = [];
   let sessionDocuments = [];
+  let profile = null;
+  let pendingAvatarDataUrl = "";
+  let conversations = [];
+  let nextConversationCursor = null;
+  let currentMessages = [];
+  let nextMessageBefore = null;
+  let activeConversationTitle = "New conversation";
+  let pendingRefreshTimer = null;
+  let articleRefreshTimer = null;
+  const narrowLayout = window.matchMedia("(max-width: 50rem)");
 
   function cleanText(value, fallback, maximumLength) {
     if (typeof value !== "string") {
@@ -153,6 +206,12 @@
   }
 
   function displayAgentName() {
+    // A name saved through the settings form wins over both the registry and
+    // agent.config.js, so renaming the agent needs no file editing.
+    const saved = profile?.agentName ?? "";
+    if (saved.length > 0) {
+      return saved;
+    }
     return activeAgentId === "project-manager"
       ? config.name
       : activeAgent()?.name ?? config.name;
@@ -213,12 +272,32 @@
     elements.agentName.textContent = name;
     elements.agentSubtitle.textContent = description;
     elements.conversationAgentName.textContent = name;
+    elements.conversationTitleText.textContent = activeConversationTitle;
     elements.input.setAttribute("aria-label", `Message ${name}`);
-    elements.input.placeholder = `What should the ${name} do?`;
+    // "the Project Manager" reads well; "the Coombe Studio" does not, so drop
+    // the article once the learner has named the agent themselves.
+    elements.input.placeholder =
+      (profile?.agentName ?? "").length > 0
+        ? `What should ${name} do?`
+        : `What should the ${name} do?`;
 
     const initials = getInitials(name);
     elements.agentInitials.textContent = initials;
     elements.mobileAgentInitials.textContent = initials;
+    applySavedAvatar();
+  }
+
+  function applySavedAvatar() {
+    const avatar = profile?.avatarDataUrl ?? "";
+    for (const mark of [elements.agentInitials, elements.mobileAgentInitials]) {
+      if (avatar.length > 0) {
+        mark.style.backgroundImage = `url("${avatar}")`;
+        mark.classList.add("brand__mark--photo");
+      } else {
+        mark.style.removeProperty("background-image");
+        mark.classList.remove("brand__mark--photo");
+      }
+    }
   }
 
   function scrollConversation() {
@@ -245,7 +324,8 @@
       typeof documentItem.pageCount === "number"
         ? ` · ${documentItem.pageCount} pages`
         : "";
-    return `${documentItem.wordCount.toLocaleString()} words${pageText}`;
+    const expiryText = documentItem.expired ? " · Expired" : "";
+    return `${documentItem.wordCount.toLocaleString()} words${pageText}${expiryText}`;
   }
 
   function documentTypeLabel(documentItem) {
@@ -258,6 +338,10 @@
   function createSentAttachment(documentItem) {
     const attachment = document.createElement("div");
     attachment.className = "sent-attachment";
+    attachment.classList.toggle(
+      "sent-attachment--expired",
+      documentItem.expired === true,
+    );
     attachment.setAttribute(
       "aria-label",
       `Attached ${documentItem.name}, ${documentMetadata(documentItem)}`,
@@ -298,9 +382,32 @@
     return attachment;
   }
 
-  function addMessage(kind, text, attachments = []) {
+  function appendSafeMessageText(element, text) {
+    const localDownload = /\/api\/seo-article\/download\/[A-Za-z0-9_-]{40,60}\.md/g;
+    let offset = 0;
+    for (const match of text.matchAll(localDownload)) {
+      const index = match.index ?? 0;
+      element.append(document.createTextNode(text.slice(offset, index)));
+      const link = document.createElement("a");
+      link.className = "message__download";
+      link.href = match[0];
+      link.download = "";
+      link.textContent = "Download the article (.md)";
+      element.append(link);
+      offset = index + match[0].length;
+    }
+    element.append(document.createTextNode(text.slice(offset)));
+  }
+
+  function addMessage(kind, text, attachments = [], options = {}) {
     const wrapper = document.createElement("article");
     wrapper.className = `message message--${kind}`;
+    if (["pending", "failed", "interrupted"].includes(options.status)) {
+      wrapper.classList.add(`message--${options.status}`);
+    }
+    if (options.id) {
+      wrapper.dataset.messageId = options.id;
+    }
 
     const body = document.createElement("div");
     body.className = "message__body";
@@ -311,7 +418,7 @@
 
     const copy = document.createElement("p");
     copy.className = "message__copy";
-    copy.textContent = text;
+    appendSafeMessageText(copy, text);
 
     body.append(label);
     if (kind === "user" && attachments.length > 0) {
@@ -324,10 +431,238 @@
       body.append(attachmentList);
     }
     body.append(copy);
+    if (["pending", "failed", "interrupted"].includes(options.status)) {
+      const status = document.createElement("p");
+      status.className = "message__status";
+      status.textContent =
+        options.status === "pending"
+          ? "Reply in progress…"
+          : options.status === "interrupted"
+          ? "Reply interrupted — send this again as a new message."
+          : "Reply failed — send this again to retry.";
+      body.append(status);
+    }
     wrapper.append(createAvatar(kind), body);
     elements.conversation.append(wrapper);
-    scrollConversation();
+    if (options.scroll !== false) {
+      scrollConversation();
+    }
     return wrapper;
+  }
+
+  function shortArticleText(value, maximum = 180) {
+    if (typeof value !== "string") return "";
+    const cleaned = value.replace(/\s+/g, " ").trim();
+    return cleaned.length <= maximum
+      ? cleaned
+      : `${cleaned.slice(0, maximum - 1).trimEnd()}…`;
+  }
+
+  function articleStatusText(job) {
+    const stages = {
+      queued: "Your article is waiting to start.",
+      preparing_research: "Checking the research and reliable sources…",
+      drafting: "Writing and checking the draft…",
+      repairing: "Improving the evidence and wording…",
+      ready_for_review: "Your article is ready.",
+    };
+    return stages[job?.stage] ?? "Writing and checking your article…";
+  }
+
+  function appendArticleContext(panel, brief) {
+    const who = shortArticleText(brief?.context?.who?.value);
+    const offer = shortArticleText(brief?.context?.offer?.value);
+    if (!who && !offer) return;
+    const context = document.createElement("div");
+    context.className = "article-panel__context";
+    if (who) {
+      const line = document.createElement("p");
+      line.textContent = `Who you help: ${who}`;
+      context.append(line);
+    }
+    if (offer) {
+      const line = document.createElement("p");
+      line.textContent = `What you sell: ${offer}`;
+      context.append(line);
+    }
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "article-panel__text-button";
+    edit.textContent = "Edit My Business";
+    edit.addEventListener("click", () => void openProfileDialog());
+    context.append(edit);
+    panel.append(context);
+  }
+
+  function renderArticlePanel(payload) {
+    const previousPanel = elements.conversation.querySelector(".article-panel");
+    const brief = payload?.brief;
+    if (!brief) {
+      previousPanel?.remove();
+      return;
+    }
+    const shouldReveal =
+      previousPanel?.dataset.briefId !== brief.briefId ||
+      previousPanel?.dataset.status !== brief.status;
+    previousPanel?.remove();
+
+    const panel = document.createElement("section");
+    panel.className = "article-panel";
+    panel.dataset.briefId = brief.briefId;
+    panel.dataset.status = brief.status;
+
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "article-panel__eyebrow";
+    eyebrow.textContent = brief.research?.source === "paid"
+      ? "Article ideas from live search data"
+      : "Article ideas from website research";
+
+    const title = document.createElement("h3");
+    title.className = "article-panel__title";
+
+    if (brief.status === "writing") {
+      title.textContent = "Writing your article";
+      const selected = document.createElement("p");
+      selected.className = "article-panel__selected";
+      selected.textContent = brief.selection?.title ?? "Your selected article";
+      const progress = document.createElement("p");
+      progress.className = "article-panel__progress";
+      progress.textContent = articleStatusText(payload.job);
+      panel.append(eyebrow, title, selected, progress);
+    } else if (brief.status === "complete" && payload.article) {
+      title.textContent = "Your article is ready";
+      const selected = document.createElement("p");
+      selected.className = "article-panel__selected";
+      selected.textContent = brief.selection?.title ?? "SEO article";
+      const download = document.createElement("a");
+      download.className = "article-panel__primary";
+      download.href = payload.article.downloadUrl;
+      download.download = "";
+      download.textContent = "Download article";
+      panel.append(eyebrow, title, selected, download);
+    } else if (brief.status === "failed") {
+      title.textContent = "This draft needs attention";
+      const detail = document.createElement("p");
+      detail.className = "article-panel__progress";
+      detail.textContent = payload.job?.errorMessage ??
+        "The article could not be completed. Ask the agent what is needed next.";
+      panel.append(eyebrow, title, detail);
+    } else if (brief.status === "needs_details") {
+      title.textContent = "One quick detail before I write";
+      const detail = document.createElement("p");
+      detail.className = "article-panel__progress";
+      const labels = {
+        who: "who you help",
+        offer: "what you sell",
+        price: "what the article can say about price",
+        boundaries: "what the article must not promise",
+      };
+      const missing = (brief.missingFields ?? []).map((field) => labels[field] ?? field);
+      detail.textContent = missing.length > 0
+        ? `Tell the agent ${missing.join(" and ")}.`
+        : "Reply to the short question in the chat.";
+      panel.append(eyebrow, title, detail);
+      appendArticleContext(panel, brief);
+    } else {
+      title.textContent = "Choose what to write";
+      const intro = document.createElement("p");
+      intro.className = "article-panel__intro";
+      intro.textContent = "Pick one idea. You can change the details before anything is written.";
+      panel.append(eyebrow, title, intro);
+      appendArticleContext(panel, brief);
+
+      const choices = document.createElement("div");
+      choices.className = "article-panel__choices";
+      for (const opportunity of brief.opportunities ?? []) {
+        const card = document.createElement("article");
+        card.className = "article-choice";
+        const number = document.createElement("span");
+        number.className = "article-choice__number";
+        number.textContent = String(opportunity.number);
+        const content = document.createElement("div");
+        const heading = document.createElement("h4");
+        heading.textContent = opportunity.title;
+        const reason = document.createElement("p");
+        reason.textContent = opportunity.reason;
+        const facts = document.createElement("p");
+        facts.className = "article-choice__facts";
+        const interest = Number.isFinite(opportunity.searchVolume)
+          ? `About ${Number(opportunity.searchVolume).toLocaleString()} searches a month`
+          : "Search interest not measured";
+        facts.textContent = `${interest} · ${opportunity.competition} competition`;
+        const choose = document.createElement("button");
+        choose.type = "button";
+        choose.className = "article-panel__primary";
+        choose.textContent = "Write this article";
+        choose.addEventListener("click", () => {
+          void sendMessage(
+            `Write article option ${opportunity.number} for ${brief.domain}.`,
+            true,
+          );
+        });
+        content.append(heading, reason, facts, choose);
+        card.append(number, content);
+        choices.append(card);
+      }
+      panel.append(choices);
+
+      const actions = document.createElement("div");
+      actions.className = "article-panel__actions";
+      const best = document.createElement("button");
+      best.type = "button";
+      best.className = "article-panel__secondary";
+      best.textContent = "Choose the best one for me";
+      best.addEventListener("click", () => {
+        void sendMessage(`Choose the best article for ${brief.domain} and write it.`, true);
+      });
+      const custom = document.createElement("button");
+      custom.type = "button";
+      custom.className = "article-panel__text-button";
+      custom.textContent = "Use another topic";
+      custom.addEventListener("click", () => {
+        elements.input.value = `Write an article for ${brief.domain} about `;
+        updateCharacterCount();
+        resizeInput();
+        elements.input.focus();
+      });
+      actions.append(best, custom);
+      panel.append(actions);
+    }
+
+    elements.conversation.append(panel);
+    if (shouldReveal) {
+      window.requestAnimationFrame(() => {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+    if (brief.status === "writing") {
+      articleRefreshTimer = window.setTimeout(() => {
+        void refreshArticlePanel();
+      }, 4_000);
+    }
+  }
+
+  async function refreshArticlePanel() {
+    if (articleRefreshTimer !== null) {
+      window.clearTimeout(articleRefreshTimer);
+      articleRefreshTimer = null;
+    }
+    const expectedSessionId = sessionId;
+    try {
+      const response = await fetch(
+        `/api/seo-article/briefs?sessionId=${encodeURIComponent(expectedSessionId)}`,
+        { headers: { Accept: "application/json" } },
+      );
+      if (response.status === 404) {
+        elements.conversation.querySelector(".article-panel")?.remove();
+        return;
+      }
+      const body = await parseResponse(response, "The article plan could not be loaded.");
+      if (sessionId !== expectedSessionId) return;
+      renderArticlePanel(body);
+    } catch {
+      // The normal chat stays usable when the optional article panel is offline.
+    }
   }
 
   function addLoadingMessage() {
@@ -385,7 +720,7 @@
       retry.textContent = "Try again";
       retry.addEventListener("click", () => {
         alert.remove();
-        void sendMessage(retryRequest.message, false, retryRequest.documents);
+        void sendMessage(retryRequest.message, true, retryRequest.documents);
       });
       content.append(retry);
     }
@@ -446,6 +781,348 @@
     }
   }
 
+  function relativeTime(value) {
+    const timestamp = Date.parse(value);
+    if (!Number.isFinite(timestamp)) {
+      return "Saved locally";
+    }
+    const seconds = Math.round((timestamp - Date.now()) / 1_000);
+    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    if (Math.abs(seconds) < 60) {
+      return formatter.format(seconds, "second");
+    }
+    const minutes = Math.round(seconds / 60);
+    if (Math.abs(minutes) < 60) {
+      return formatter.format(minutes, "minute");
+    }
+    const hours = Math.round(minutes / 60);
+    if (Math.abs(hours) < 24) {
+      return formatter.format(hours, "hour");
+    }
+    return formatter.format(Math.round(hours / 24), "day");
+  }
+
+  function syncHistoryPanelAccess() {
+    elements.agentPanel.inert =
+      narrowLayout.matches &&
+      !elements.agentPanel.classList.contains("agent-panel--open");
+  }
+
+  function setHistoryOpen(isOpen) {
+    elements.agentPanel.classList.toggle("agent-panel--open", isOpen);
+    elements.historyButton.setAttribute("aria-expanded", String(isOpen));
+    syncHistoryPanelAccess();
+    if (isOpen) {
+      elements.historySearchInput.focus();
+    } else if (document.activeElement === elements.historyClose) {
+      elements.historyButton.focus();
+    }
+  }
+
+  function renderHistoryList(items = conversations, isSearch = false) {
+    elements.historyList.replaceChildren();
+    if (items.length === 0) {
+      elements.historyStatus.textContent = isSearch
+        ? "No saved chats match that search."
+        : "No saved chats yet.";
+      return;
+    }
+    elements.historyStatus.textContent = isSearch
+      ? `${items.length} matching message${items.length === 1 ? "" : "s"}`
+      : "Saved on this computer";
+    for (const item of items) {
+      if (isSearch) {
+        const result = document.createElement("button");
+        result.className = "history-result";
+        result.type = "button";
+
+        const title = document.createElement("span");
+        title.className = "history-result__title";
+        title.textContent = item.conversationTitle;
+        const snippet = document.createElement("span");
+        snippet.className = "history-result__snippet";
+        snippet.textContent = item.snippet;
+        result.append(title, snippet);
+        result.addEventListener("click", () => {
+          void loadConversation(item.conversationId, item.messageId);
+        });
+        elements.historyList.append(result);
+        continue;
+      }
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "history-item";
+      wrapper.classList.toggle("history-item--active", item.id === sessionId);
+      wrapper.setAttribute("role", "listitem");
+
+      const open = document.createElement("button");
+      open.className = "history-item__open";
+      open.type = "button";
+      open.setAttribute("aria-current", item.id === sessionId ? "true" : "false");
+      const title = document.createElement("span");
+      title.className = "history-item__title";
+      title.textContent = item.title;
+      const meta = document.createElement("span");
+      meta.className = "history-item__meta";
+      meta.textContent = `${relativeTime(item.updatedAt)} · ${item.messageCount} message${item.messageCount === 1 ? "" : "s"}`;
+      open.append(title, meta);
+      open.addEventListener("click", () => {
+        void loadConversation(item.id);
+      });
+
+      const actions = document.createElement("span");
+      actions.className = "history-item__actions";
+      const rename = document.createElement("button");
+      rename.className = "history-item__action";
+      rename.type = "button";
+      rename.textContent = "✎";
+      rename.setAttribute("aria-label", `Rename ${item.title}`);
+      rename.addEventListener("click", () => {
+        void renameConversation(item);
+      });
+      const remove = document.createElement("button");
+      remove.className = "history-item__action";
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `Delete ${item.title}`);
+      remove.addEventListener("click", () => {
+        void deleteConversation(item);
+      });
+      actions.append(rename, remove);
+      wrapper.append(open, actions);
+      elements.historyList.append(wrapper);
+    }
+  }
+
+  async function loadConversationList({ append = false } = {}) {
+    const cursor = append && nextConversationCursor
+      ? `&cursor=${encodeURIComponent(nextConversationCursor)}`
+      : "";
+    const response = await fetch(`/api/conversations?limit=50${cursor}`, {
+      headers: { Accept: "application/json" },
+    });
+    const body = await parseResponse(response, "Saved chats could not be loaded.");
+    const received = Array.isArray(body?.conversations) ? body.conversations : [];
+    conversations = append ? [...conversations, ...received] : received;
+    nextConversationCursor = body?.nextCursor ?? null;
+    elements.historyMore.hidden = !nextConversationCursor;
+    renderHistoryList();
+    return conversations;
+  }
+
+  function discardPendingDocuments(previousSessionId) {
+    const documents = sessionDocuments;
+    uploadedDocuments = [];
+    sessionDocuments = [];
+    renderDocuments();
+    for (const documentItem of documents) {
+      void fetch(
+        `/api/documents/${encodeURIComponent(documentItem.id)}?sessionId=${encodeURIComponent(previousSessionId)}`,
+        { method: "DELETE" },
+      );
+    }
+  }
+
+  function renderStoredConversation(targetMessageId) {
+    if (pendingRefreshTimer !== null) {
+      window.clearTimeout(pendingRefreshTimer);
+      pendingRefreshTimer = null;
+    }
+    if (articleRefreshTimer !== null) {
+      window.clearTimeout(articleRefreshTimer);
+      articleRefreshTimer = null;
+    }
+    elements.conversation.replaceChildren();
+    if (nextMessageBefore) {
+      const older = document.createElement("button");
+      older.className = "load-older";
+      older.type = "button";
+      older.textContent = "Load earlier messages";
+      older.addEventListener("click", () => {
+        void loadOlderMessages();
+      });
+      elements.conversation.append(older);
+    }
+    if (currentMessages.length === 0) {
+      addMessage("agent", config.welcomeMessage, [], { scroll: false });
+      elements.suggestions.hidden = false;
+    } else {
+      elements.suggestions.hidden = true;
+      for (const message of currentMessages) {
+        addMessage(
+          message.role === "assistant" ? "agent" : "user",
+          message.content,
+          message.attachments ?? [],
+          {
+            id: message.id,
+            status: message.status,
+            scroll: false,
+          },
+        );
+      }
+    }
+    const target = targetMessageId
+      ? elements.conversation.querySelector(
+          `[data-message-id="${CSS.escape(targetMessageId)}"]`,
+        )
+      : null;
+    if (target) {
+      target.classList.add("message--target");
+      target.scrollIntoView({ block: "center" });
+      elements.conversation.focus();
+    } else {
+      elements.conversation.scrollTop = elements.conversation.scrollHeight;
+    }
+    if (currentMessages.some((message) => message.status === "pending")) {
+      const expectedSessionId = sessionId;
+      pendingRefreshTimer = window.setTimeout(() => {
+        if (sessionId === expectedSessionId && !requestInProgress) {
+          void loadConversation(sessionId, undefined, true).catch(() => {});
+        }
+      }, 1_500);
+    }
+    if (currentMessages.length > 0) {
+      void refreshArticlePanel();
+    }
+  }
+
+  async function loadConversation(id, targetMessageId, allowBusy = false) {
+    if (!allowBusy && (requestInProgress || documentRequestInProgress)) {
+      return;
+    }
+    const response = await fetch(
+      `/api/conversations/${encodeURIComponent(id)}?limit=100`,
+      { headers: { Accept: "application/json" } },
+    );
+    const body = await parseResponse(response, "That saved chat could not be loaded.");
+    const previousSessionId = sessionId;
+    if (previousSessionId !== id && sessionDocuments.length > 0) {
+      discardPendingDocuments(previousSessionId);
+    }
+    sessionId = body.conversation.id;
+    storeSession(sessionId);
+    activeConversationTitle = body.conversation.title;
+    const availableAgent = agents.find(
+      (agent) => agent.id === body.conversation.agentId && agent.status === "active",
+    );
+    if (availableAgent) {
+      activeAgentId = availableAgent.id;
+    }
+    currentMessages = Array.isArray(body.messages) ? body.messages : [];
+    nextMessageBefore = body.nextBefore ?? null;
+    elements.input.value = "";
+    updateCharacterCount();
+    resizeInput();
+    applyAgentIdentity();
+    renderAgentList();
+    renderSuggestions();
+    renderStoredConversation(targetMessageId);
+    renderHistoryList();
+    setHistoryOpen(false);
+    elements.input.focus();
+  }
+
+  async function loadOlderMessages() {
+    if (!nextMessageBefore) {
+      return;
+    }
+    const response = await fetch(
+      `/api/conversations/${encodeURIComponent(sessionId)}?limit=100&before=${encodeURIComponent(nextMessageBefore)}`,
+      { headers: { Accept: "application/json" } },
+    );
+    const body = await parseResponse(response, "Earlier messages could not be loaded.");
+    currentMessages = [...(body.messages ?? []), ...currentMessages];
+    nextMessageBefore = body.nextBefore ?? null;
+    renderStoredConversation();
+    elements.conversation.scrollTop = 0;
+  }
+
+  async function createConversation(agentId = activeAgentId) {
+    if (requestInProgress || documentRequestInProgress) {
+      return;
+    }
+    const previousSessionId = sessionId;
+    if (sessionDocuments.length > 0) {
+      discardPendingDocuments(previousSessionId);
+    }
+    const response = await fetch("/api/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agentId }),
+    });
+    const body = await parseResponse(response, "A new chat could not be created.");
+    await loadConversationList();
+    await loadConversation(body.conversation.id);
+    elements.requestStatus.textContent = "New conversation started";
+  }
+
+  async function renameConversation(conversation) {
+    const supplied = window.prompt("Rename this conversation", conversation.title);
+    if (supplied === null) {
+      return;
+    }
+    const title = supplied.replace(/\s+/g, " ").trim();
+    if (!title || title.length > 80) {
+      elements.historyStatus.textContent = "Use a title from 1 to 80 characters.";
+      return;
+    }
+    const response = await fetch(
+      `/api/conversations/${encodeURIComponent(conversation.id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      },
+    );
+    await parseResponse(response, "That chat could not be renamed.");
+    if (conversation.id === sessionId) {
+      activeConversationTitle = title;
+      elements.conversationTitleText.textContent = title;
+    }
+    await loadConversationList();
+  }
+
+  async function deleteConversation(conversation) {
+    if (!window.confirm(`Permanently delete “${conversation.title}” from this computer?`)) {
+      return;
+    }
+    const response = await fetch(
+      `/api/conversations/${encodeURIComponent(conversation.id)}`,
+      { method: "DELETE" },
+    );
+    if (!response.ok) {
+      await parseResponse(response, "That chat could not be deleted.");
+    }
+    const deletedCurrent = conversation.id === sessionId;
+    await loadConversationList();
+    if (deletedCurrent) {
+      const replacement = conversations.find(
+        (candidate) => candidate.agentId === activeAgentId,
+      ) ?? conversations[0];
+      if (replacement) {
+        await loadConversation(replacement.id);
+      } else {
+        await createConversation(activeAgentId);
+      }
+    }
+  }
+
+  async function searchConversations(query) {
+    const cleaned = query.trim();
+    if (!cleaned) {
+      renderHistoryList();
+      elements.historyMore.hidden = !nextConversationCursor;
+      return;
+    }
+    const response = await fetch(
+      `/api/conversations/search?q=${encodeURIComponent(cleaned)}&limit=50`,
+      { headers: { Accept: "application/json" } },
+    );
+    const body = await parseResponse(response, "Saved chats could not be searched.");
+    elements.historyMore.hidden = true;
+    renderHistoryList(Array.isArray(body.results) ? body.results : [], true);
+  }
+
   function renderAgentList() {
     elements.agentList.replaceChildren();
     for (const agent of agents) {
@@ -486,13 +1163,42 @@
             return;
           }
           activeAgentId = agent.id;
-          startNewConversation();
           applyAgentIdentity();
           renderAgentList();
           renderSuggestions();
+          void createConversation(agent.id);
         });
       }
-      elements.agentList.append(button);
+
+      // A cog cannot live inside the chip button, so the chip becomes a row
+      // holding the selector button and its own settings control.
+      const row = document.createElement("div");
+      row.className = "agent-row";
+      row.append(button);
+
+      if (agent.status === "active") {
+        const settings = document.createElement("button");
+        settings.className = "agent-settings";
+        settings.type = "button";
+        settings.disabled = requestInProgress || documentRequestInProgress;
+        settings.title = `Edit what ${agent.name} knows about you`;
+        settings.innerHTML =
+          '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+          '<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7" />' +
+          '<path d="M12 2.6v2.2M12 19.2v2.2M21.4 12h-2.2M4.8 12H2.6m14.7-6.6-1.6 1.6M8.1 15.9l-1.6 1.6m10.8 0-1.6-1.6M8.1 8.1 6.5 6.5" ' +
+          'fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" />' +
+          "</svg>";
+        const label = document.createElement("span");
+        label.className = "visually-hidden";
+        label.textContent = `Edit what ${agent.name} knows about you`;
+        settings.append(label);
+        settings.addEventListener("click", () => {
+          void openProfileDialog();
+        });
+        row.append(settings);
+      }
+
+      elements.agentList.append(row);
     }
   }
 
@@ -563,11 +1269,17 @@
     elements.input.disabled = controlsBusy;
     elements.sendButton.disabled = controlsBusy;
     elements.resetButton.disabled = controlsBusy;
+    elements.historyNew.disabled = controlsBusy;
+    elements.historyMore.disabled = controlsBusy;
+    elements.historySearchInput.disabled = controlsBusy;
     elements.attachmentMenuButton.disabled = controlsBusy;
     elements.uploadButton.disabled = controlsBusy;
     elements.pasteButton.disabled = controlsBusy;
     for (const suggestion of elements.suggestionList.querySelectorAll("button")) {
       suggestion.disabled = controlsBusy;
+    }
+    for (const historyControl of elements.historyList.querySelectorAll("button")) {
+      historyControl.disabled = controlsBusy;
     }
     elements.sendButtonLabel.textContent = isBusy ? "Working" : "Send";
     elements.requestStatus.textContent = isBusy
@@ -743,12 +1455,14 @@
     resizeInput();
     setBusy(true);
     loadingMessage = addLoadingMessage();
+    const requestId = createSessionId();
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId,
           sessionId,
           agentId: activeAgentId,
           message,
@@ -775,9 +1489,17 @@
       loadingMessage.remove();
       loadingMessage = null;
       addMessage("agent", responseBody.reply.trim());
+      await loadConversationList();
+      await loadConversation(sessionId, undefined, true);
     } catch (error) {
       loadingMessage?.remove();
       loadingMessage = null;
+      try {
+        await loadConversationList();
+        await loadConversation(sessionId, undefined, true);
+      } catch {
+        // Keep the visible optimistic message when history refresh also fails.
+      }
       addError(
         error instanceof Error
           ? error.message
@@ -805,28 +1527,18 @@
   }
 
   function startNewConversation() {
-    const previousSessionId = sessionId;
-    const previousDocuments = sessionDocuments;
-    sessionId = createSessionId();
-    storeSession(sessionId);
-    uploadedDocuments = [];
-    sessionDocuments = [];
-    renderDocuments();
     elements.fileInput.value = "";
     elements.pastedName.value = "";
     elements.pastedText.value = "";
     elements.documentStatus.textContent = "";
     setAttachmentMenuOpen(false);
-    renderNewConversation();
-    elements.requestStatus.textContent = "New conversation started";
-    elements.input.focus();
-
-    for (const documentItem of previousDocuments) {
-      void fetch(
-        `/api/documents/${encodeURIComponent(documentItem.id)}?sessionId=${encodeURIComponent(previousSessionId)}`,
-        { method: "DELETE" },
+    void createConversation(activeAgentId).catch((error) => {
+      addError(
+        error instanceof Error
+          ? error.message
+          : "A new conversation could not be created.",
       );
-    }
+    });
   }
 
   elements.form.addEventListener("submit", (event) => {
@@ -894,6 +1606,168 @@
     elements.pasteDialog.close();
   });
 
+  const MAX_AVATAR_CHARACTERS = 256 * 1024;
+
+  async function loadProfile() {
+    try {
+      const response = await fetch("/api/profile", {
+        headers: { Accept: "application/json" },
+      });
+      const body = await parseResponse(
+        response,
+        "Saved agent details could not be loaded.",
+      );
+      profile = body.profile ?? null;
+    } catch {
+      // A missing profile must never stop the chat from loading.
+      profile = null;
+    }
+    applySavedAvatar();
+  }
+
+  function setAvatarPreview(dataUrl) {
+    if (dataUrl.length > 0) {
+      elements.profileAvatarButton.style.backgroundImage = `url("${dataUrl}")`;
+      elements.profileAvatarInitials.textContent = "";
+    } else {
+      elements.profileAvatarButton.style.removeProperty("background-image");
+      elements.profileAvatarInitials.textContent = getInitials(
+        elements.profileAgentName.value || displayAgentName(),
+      );
+    }
+  }
+
+  async function openProfileDialog() {
+    if (profile === null) {
+      await loadProfile();
+    }
+    const saved = profile ?? {};
+    elements.profileAgentName.value = saved.agentName ?? "";
+    elements.profileBusinessName.value = saved.businessName ?? "";
+    elements.profileWho.value = saved.whoYouServe ?? "";
+    elements.profileOffer.value = saved.offer ?? saved.sells ?? "";
+    elements.profilePrice.value = saved.price ?? "";
+    elements.profileBoundaries.value = saved.boundaries ?? "";
+    elements.profileVoice.value = saved.voice ?? saved.tone ?? "";
+    const samples = Array.isArray(saved.voiceSamples) ? saved.voiceSamples : [];
+    elements.profileSample1.value = samples[0] ?? "";
+    elements.profileSample2.value = samples[1] ?? "";
+    pendingAvatarDataUrl = saved.avatarDataUrl ?? "";
+    setAvatarPreview(pendingAvatarDataUrl);
+    elements.profileAvatar.value = "";
+    elements.profileStatus.textContent = "";
+    elements.profileDialog.showModal();
+    elements.profileAgentName.focus();
+  }
+
+  elements.profileAgentName.addEventListener("input", () => {
+    if (pendingAvatarDataUrl.length === 0) {
+      setAvatarPreview("");
+    }
+  });
+
+  elements.profileAvatar.addEventListener("change", () => {
+    const file = elements.profileAvatar.files?.[0];
+    if (!file) {
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      if (result.length > MAX_AVATAR_CHARACTERS) {
+        elements.profileStatus.textContent =
+          "That picture is too large. Choose one under 180 KB.";
+        elements.profileAvatar.value = "";
+        return;
+      }
+      pendingAvatarDataUrl = result;
+      setAvatarPreview(result);
+      elements.profileStatus.textContent = "";
+    });
+    reader.addEventListener("error", () => {
+      elements.profileStatus.textContent = "That picture could not be read.";
+    });
+    reader.readAsDataURL(file);
+  });
+
+  elements.profileAvatarButton.addEventListener("click", () => {
+    elements.profileAvatar.click();
+  });
+
+  elements.profileCancel.addEventListener("click", () => {
+    elements.profileDialog.close();
+  });
+
+  // A <dialog> backdrop is painted by the dialog itself, so a click on it
+  // reports the dialog as the target. Anything inside the card reports that
+  // card instead, which is what separates "outside" from "inside".
+  for (const dialog of [elements.profileDialog, elements.pasteDialog]) {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+  }
+
+  elements.profileForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void (async () => {
+      elements.profileSave.disabled = true;
+      elements.profileStatus.textContent = "Saving...";
+      try {
+        const response = await fetch("/api/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            profile: {
+              agentName: elements.profileAgentName.value,
+              avatarDataUrl: pendingAvatarDataUrl,
+              businessName: elements.profileBusinessName.value,
+              whoYouServe: elements.profileWho.value,
+              offer: elements.profileOffer.value,
+              price: elements.profilePrice.value,
+              boundaries: elements.profileBoundaries.value,
+              voice: elements.profileVoice.value,
+              voiceSamples: [
+                elements.profileSample1.value,
+                elements.profileSample2.value,
+              ],
+            },
+          }),
+        });
+        const body = await parseResponse(
+          response,
+          "Your agent details could not be saved.",
+        );
+        profile = body.profile ?? null;
+        applySavedAvatar();
+        const articlePanel = elements.conversation.querySelector(".article-panel");
+        if (articlePanel?.dataset.briefId) {
+          const updateResponse = await fetch("/api/seo-article/briefs", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionId,
+              briefId: articlePanel.dataset.briefId,
+            }),
+          });
+          await parseResponse(updateResponse, "The article choices could not be refreshed.");
+          await refreshArticlePanel();
+          elements.profileStatus.textContent =
+            "Saved. This article now uses your updated details.";
+        } else {
+          elements.profileStatus.textContent =
+            "Saved. Run Sync Skills once before using these details in every chat.";
+        }
+      } catch (error) {
+        elements.profileStatus.textContent =
+          error?.message ?? "Your agent details could not be saved.";
+      } finally {
+        elements.profileSave.disabled = false;
+      }
+    })();
+  });
+
   document.addEventListener("click", (event) => {
     if (
       !elements.attachmentMenu.hidden &&
@@ -910,6 +1784,13 @@
       setAttachmentMenuOpen(false);
       elements.attachmentMenuButton.focus();
     }
+    if (
+      event.key === "Escape" &&
+      elements.agentPanel.classList.contains("agent-panel--open")
+    ) {
+      event.preventDefault();
+      setHistoryOpen(false);
+    }
   });
 
   elements.pasteForm.addEventListener("submit", (event) => {
@@ -925,14 +1806,72 @@
   });
 
   elements.resetButton.addEventListener("click", startNewConversation);
+  elements.historyNew.addEventListener("click", startNewConversation);
+  elements.historyButton.addEventListener("click", () => {
+    setHistoryOpen(true);
+  });
+  elements.historyClose.addEventListener("click", () => {
+    setHistoryOpen(false);
+  });
+  elements.historyMore.addEventListener("click", () => {
+    void loadConversationList({ append: true }).catch((error) => {
+      elements.historyStatus.textContent =
+        error instanceof Error ? error.message : "More chats could not be loaded.";
+    });
+  });
+  elements.historySearchForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void searchConversations(elements.historySearchInput.value).catch((error) => {
+      elements.historyStatus.textContent =
+        error instanceof Error ? error.message : "Saved chats could not be searched.";
+    });
+  });
+  elements.historySearchInput.addEventListener("input", () => {
+    if (!elements.historySearchInput.value.trim()) {
+      renderHistoryList();
+      elements.historyMore.hidden = !nextConversationCursor;
+    }
+  });
+  narrowLayout.addEventListener("change", () => {
+    if (!narrowLayout.matches) {
+      elements.agentPanel.classList.remove("agent-panel--open");
+      elements.historyButton.setAttribute("aria-expanded", "false");
+    }
+    syncHistoryPanelAccess();
+  });
 
   async function initialise() {
+    syncHistoryPanelAccess();
     await loadAgents();
+    await loadProfile();
     applyAgentIdentity();
     renderAgentList();
     renderSuggestions();
     renderDocuments();
-    renderNewConversation();
+    try {
+      await loadConversationList();
+      try {
+        await loadConversation(sessionId);
+        return;
+      } catch {
+        // The browser may hold a pre-persistence session UUID.
+      }
+      const mostRecent = conversations.find(
+        (conversation) => conversation.agentId === activeAgentId,
+      ) ?? conversations[0];
+      if (mostRecent) {
+        await loadConversation(mostRecent.id);
+      } else {
+        await createConversation(activeAgentId);
+      }
+    } catch (error) {
+      renderNewConversation();
+      addError(
+        error instanceof Error
+          ? error.message
+          : "Saved chats could not be loaded. Restart the local app and try again.",
+      );
+    }
   }
 
   void initialise();
